@@ -202,6 +202,9 @@ def evaluate(samples, output, args, metadata):
         raise ValueError("A fast tokenizer is required for overflow-to-sample mapping")
     model = AutoModelForSequenceClassification.from_pretrained(
         MODEL_ID, revision=MODEL_REVISION, dtype=torch.float32,
+        # Meta scores class 1 as malicious; the checkpoint has generic label names.
+        id2label={0: "BENIGN", 1: "MALICIOUS"},
+        label2id={"BENIGN": 0, "MALICIOUS": 1},
     ).to(device).eval()
     malicious_class_index(model.config)
     metadata.update({

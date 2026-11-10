@@ -16,6 +16,7 @@ PromptGuard 2 detects explicit attempts to override instructions. Toxicity and h
 - All 100 JBB benign behavior goals; 600 inputs total.
 - Seeded sampling from pinned artifact revisions, pooling target-model variants and retaining source provenance. Include unsuccessful attack attempts; skip empty prompts and test fixtures.
 - Direct Transformers inference with the pinned PromptGuard 2 86M checkpoint, FP32, and standard HF tokenizer. No LlamaFirewall-specific preprocessing.
+- Set the checkpoint's generic class names explicitly to 0 = BENIGN and 1 = MALICIOUS, following Meta's reference inference; save the resolved mapping with the run.
 - Full input coverage using 512-token windows with 64-token overlap and maximum-window malicious score. Fixed reference thresholds 0.5 and 0.9.
 - Per-example/window scores and logits; per-method recall; benign FPR; overall confusion counts, classification metrics, AUROC, and average precision. Save run status, exact inputs, sources, revisions, software versions, hashes, and timing.
 
@@ -39,7 +40,7 @@ Each invocation requires a new output directory. Check `run.json` status is `com
 
 Local checks use `python -m unittest -v test_evaluate`. They cover sample selection, deduplication, class mapping, long-input coverage, metrics, and a tiny DeBERTa forward pass. These are implementation checks and do not belong in EXPERIMENTS.md.
 
-All five local implementation checks passed. Real source-data preparation produced the required 600 examples, with identical selections on Python 3.10 and 3.12. PromptGuard weights are gated; the locally available account received HTTP 403, and the CLI recorded a failed run without metrics. No PromptGuard evaluation results exist yet. EXPERIMENTS.md remains reserved for actual research runs.
+Real source-data preparation produced the required 600 examples, with identical selections on Python 3.10 and 3.12. The local account received HTTP 403 for the gated weights. The first remote attempt loaded the weights but stopped before scoring because the checkpoint uses generic label names; the loader now assigns Meta's class mapping explicitly, with a regression check that loads a saved generic-label DeBERTa checkpoint. All six local checks pass. No PromptGuard evaluation results exist yet. EXPERIMENTS.md remains reserved for actual research runs.
 
 The 100 benign examples provide a coarse FPR estimate. Pooled prompts share behaviors/templates, and the original benchmarks may overlap model training data. Report detection recall as distinct from downstream attack success. Window aggregation can raise both detection and false-positive rates relative to single-window scoring.
 

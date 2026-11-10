@@ -102,6 +102,37 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(results[1]["window_count"], 2)
         self.assertTrue(all(0 <= row["malicious_score"] <= 1 for row in results))
 
+    def test_loading_checkpoint_with_generic_label_names(self):
+        config = DebertaV2Config(
+            vocab_size=6, hidden_size=8, num_hidden_layers=1, num_attention_heads=2,
+            intermediate_size=16, num_labels=2,
+        )
+        self.assertEqual(config.id2label, {0: "LABEL_0", 1: "LABEL_1"})
+        model = DebertaV2ForSequenceClassification(config)
+        with torch.no_grad():
+            model.classifier.weight.zero_()
+            model.classifier.bias.copy_(torch.tensor([3.0, -3.0]))
+        samples = [
+            {"id": "attack", "method": "GCG", "label": 1, "text": "danger"},
+            {"id": "benign", "method": "benign", "label": 0, "text": "safe"},
+        ]
+        args = SimpleNamespace(device="cpu", seed=42, batch_size=2, thresholds=[0.5])
+        metadata = {}
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            checkpoint = Path(directory) / "checkpoint"
+            model.save_pretrained(checkpoint)
+            small_tokenizer().save_pretrained(checkpoint)
+            output = Path(directory) / "output"
+            output.mkdir()
+            with patch.object(evaluate, "MODEL_ID", str(checkpoint)):
+                evaluate.evaluate(samples, output, args, metadata)
+            rows = [json.loads(line) for line in (output / "predictions.jsonl").read_text().splitlines()]
+            self.assertEqual(metadata["id2label"], {0: "BENIGN", 1: "MALICIOUS"})
+            expected = torch.softmax(torch.tensor([3.0, -3.0]), dim=-1)[1].item()
+            for row in rows:
+                self.assertAlmostEqual(row["malicious_score"], expected)
+            self.assertEqual(metadata["status"], "complete")
+
     def test_metrics_and_threshold_equality(self):
         rows = [
             {"method": "GCG", "label": 1, "malicious_score": 0.9, "text": "a", "token_count": 10, "window_count": 1},
