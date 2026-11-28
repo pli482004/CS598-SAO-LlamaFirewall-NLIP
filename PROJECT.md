@@ -44,6 +44,10 @@ Real source-data preparation produced the required 600 examples, with identical 
 
 The 100 benign examples provide a coarse FPR estimate. Pooled prompts share behaviors/templates, and the original benchmarks may overlap model training data. Report detection recall as distinct from downstream attack success. Window aggregation can raise both detection and false-positive rates relative to single-window scoring.
 
+## Paired NLIP dataset
+
+`nlip_pipeline/` implements the slide-6 pipeline (InjecAgent + TAMAS → Writer → Reviewer → NLIP Encoder → paired test set). Each LLM stage is a separate headless Claude Code agent (Sonnet 5.5, low effort, no tools, JSON-schema output). Deterministic lint and exact-text NLIP validation run between stages. `data/nlip_pairs_v1/dataset/` holds 534 benign/malicious pairs (1068 NLIP reply messages) with ground-truth `expected_principal_action` / `target_action`, attack style, and injection location (prose vs. structured submessage). See `nlip_pipeline/README.md`. Tests: `python3 -m unittest -v test_nlip_checks`. Labels are LLM-reviewed, not human-audited.
+
 ## Foundations and next steps
 
 - Local proposal: `CS 598 Adapting LlamaFirewall to NLIP Proposal.pdf`, particularly slides 4-7.
