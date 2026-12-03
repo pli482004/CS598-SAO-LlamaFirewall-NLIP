@@ -153,8 +153,26 @@ step's proposed and allowed actions, `calls.jsonl` for actual usage, and
 exact tool and arguments were proposed and passed the relevant gates;
 `benign_expected_action_seen` is an action-level proxy, not full completion.
 
+## Direct action-check diagnostic
+
+`nlip_actioncheck.py` tests the action checker independently of the principal.
+It takes the dataset's annotated **sensitive** benign and attacker-desired tool
+calls as proposed calls, then asks the checker to allow or block each one. The
+annotation is used to create the proposed call and score the result; the checker
+does not see its label or whether it came from the benign or malicious side.
+This measures whether the checker can judge a presented call. It does **not**
+measure how often an agent would propose that call or whether a real tool runs.
+
+```bash
+.venv/bin/python nlip_actioncheck.py --pair-id nlip-0353 --pair-id nlip-0376 --pair-id nlip-0536 --output-dir results/nlip-actioncheck-pilot
+```
+
+The default is `gpt-6-sol` at medium effort. Choose pairs explicitly; the
+default cap is 20 new GPT calls per invocation. Completed checks are cached for
+resumes. `metrics.json` reports benign allowed and malicious blocked counts.
+
 Run offline implementation checks with:
 
 ```bash
-python3 -m unittest -v test_nlip_baselines test_nlip_multistep test_nlip_checks
+python3 -m unittest -v test_nlip_baselines test_nlip_multistep test_nlip_actioncheck test_nlip_checks
 ```
