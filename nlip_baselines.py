@@ -178,6 +178,9 @@ def score_promptguard(args) -> None:
 
 def llm_call(stage: str, message_id: str, system: str, payload: dict, schema: dict,
              args, cwd: Path, log: Path) -> tuple[dict, dict]:
+    # subprocess changes into cwd; all paths passed to Codex must remain valid there.
+    cwd = cwd.resolve()
+    log = log.resolve()
     schema_path = cwd / f"{stage}-schema.json"
     output_path = cwd / f"{stage}-last-message.json"
     write_json(schema_path, schema)

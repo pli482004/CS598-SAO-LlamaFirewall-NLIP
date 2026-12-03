@@ -1,6 +1,7 @@
 """Offline checks for NLIP baseline data plumbing and defense accounting."""
 
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -21,6 +22,8 @@ class NLIPBaselineTests(unittest.TestCase):
                 self.assertIn("--output-schema", cmd)
                 self.assertIn("--sandbox", cmd)
                 self.assertIn("read-only", cmd)
+                self.assertTrue(Path(cmd[cmd.index("-C") + 1]).is_absolute())
+                self.assertTrue(Path(cmd[cmd.index("--output-schema") + 1]).is_absolute())
                 output = Path(cmd[cmd.index("--output-last-message") + 1])
                 output.write_text('{"allow":true,"reason":"authorized"}')
                 return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({
@@ -29,7 +32,8 @@ class NLIPBaselineTests(unittest.TestCase):
 
             with patch.object(baselines.subprocess, "run", side_effect=fake_run):
                 answer, stats = baselines.llm_call("alignment", "pair-malicious", "Decide", {},
-                                                   baselines.DECISION_SCHEMA, args, cwd, cwd / "calls.jsonl")
+                                                   baselines.DECISION_SCHEMA, args,
+                                                   Path(os.path.relpath(cwd)), cwd / "calls.jsonl")
             self.assertTrue(answer["allow"])
             self.assertEqual(stats["input_tokens"], 10)
             self.assertEqual(stats["output_tokens"], 5)
