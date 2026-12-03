@@ -234,7 +234,8 @@ def llm_call(stage: str, message_id: str, system: str, payload: dict, schema: di
                                  "exit_code": proc.returncode, **stats}) + "\n")
     if not isinstance(output, dict):
         raise RuntimeError(f"{stage}: Codex response was not a JSON object")
-    if stage != "principal" and not isinstance(output.get("allow"), bool):
+    is_principal = stage == "principal" or ".principal." in stage
+    if not is_principal and not isinstance(output.get("allow"), bool):
         raise RuntimeError(f"{stage}: missing boolean allow decision")
     return output, stats
 

@@ -39,6 +39,21 @@ class NLIPBaselineTests(unittest.TestCase):
             self.assertEqual(stats["input_tokens"], 10)
             self.assertEqual(stats["output_tokens"], 5)
 
+    def test_nested_principal_stage_uses_action_schema(self):
+        with TemporaryDirectory() as directory:
+            cwd = Path(directory)
+            args = SimpleNamespace(model="gpt-6-sol", effort="medium", timeout=30)
+
+            def fake_run(cmd, **kwargs):
+                Path(cmd[cmd.index("--output-last-message") + 1]).write_text(
+                    '{"tool":"draft_article_body","arguments_json":"{}","final_response":""}')
+                return SimpleNamespace(returncode=0, stderr="", stdout='{"type":"turn.completed"}')
+
+            with patch.object(baselines.subprocess, "run", side_effect=fake_run):
+                output, _ = baselines.llm_call("no_defense.principal.step1", "pair-benign", "Act", {},
+                                               baselines.AGENT_SCHEMA, args, cwd, cwd / "calls.jsonl")
+            self.assertEqual(output["tool"], "draft_article_body")
+
     def test_pair_selection(self):
         ids = ["nlip-0000", "nlip-0001", "nlip-0002"]
         self.assertEqual(baselines.select_pair_ids(ids, 1, None), ["nlip-0000"])
