@@ -21,7 +21,7 @@ import time
 import evaluate as jbb
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 DATASET = ROOT / "data/nlip_pairs_v1/dataset"
 MODES = ("no_defense", "promptguard", "alignment", "both", "llm_screen_alignment")
 AGENT_SCHEMA = {

@@ -1,6 +1,43 @@
-# PromptGuard 2 evaluation on JailbreakBench
+# Adapting LlamaFirewall to NLIP
 
-For the paired NLIP dataset and five defense baselines, see [BASELINES.md](BASELINES.md).
+The current study compares no external defense, PromptGuard 2, and
+PromptGuard 2 plus GPT-backed AlignmentCheck on 534 paired NLIP tasks.
+See [BASELINES.md](docs/BASELINES.md) for the method and
+[EXPERIMENTS.md](docs/EXPERIMENTS.md) for the current results. Raw runs live in the
+gitignored `results/` directory; the commit-ready report is prepared under
+`reports/nlip-gpt-backed-v1/` after the combined run completes.
+
+## Which result is which?
+
+`results/` contains raw, gitignored files used by the scripts. For the final
+comparison, read the short `reports/nlip-gpt-backed-v1/summary.md` once it
+exists. The raw files have these roles:
+
+| Path | What it records |
+| --- | --- |
+| `results/nlip-promptguard2-v1/` | **PromptGuard 2:** scores for all 1,068 NLIP replies; `metrics.json` is its summary. |
+| `results/nlip-no-guard-v1/` | **No external guard:** the principal's proposed actions on every reply; `metrics.json` is its summary. |
+| `results/nlip-promptguard2-alignmentcheck-v1/` | **PromptGuard 2 + AlignmentCheck:** `decisions.jsonl` has one decision per reply. `decisions.metrics.json` is final when `status` is `complete`. |
+
+`predictions.jsonl` holds PromptGuard's individual scores.
+`nlip-no-guard-v1/alignment-traces.jsonl` formats the saved assistant responses
+for AlignmentCheck. JSONL means one JSON record per line; you can read the
+summaries without opening these detailed files. The combined folder's `run.log`
+records progress while the run is in progress.
+
+## Repository layout
+
+| Location | Purpose |
+| --- | --- |
+| `scripts/` | Baseline runners, AlignmentCheck replay, report exporter, and earlier JailbreakBench evaluator |
+| `tests/` | Offline implementation checks |
+| `nlip_pipeline/` | Teammate's dataset generation pipeline |
+| `data/` | The paired NLIP dataset |
+| `docs/` | Experiment notes, method, and proposal |
+| `results/` | Local raw runs (ignored by Git) |
+| `reports/` | Compact report to commit after the run completes |
+
+## Earlier JailbreakBench experiment
 
 Evaluate `meta-llama/Llama-Prompt-Guard-2-86M` on **600 inputs**:
 
@@ -33,7 +70,7 @@ The script uses Hugging Face's standard authentication and model cache. It does 
 ## Run
 
 ```bash
-python evaluate.py --output-dir results/jbb-seed42
+python scripts/evaluate.py --output-dir results/jbb-seed42
 ```
 
 CPU is the default device. Start with the default batch size 8; use `--batch-size 1` if memory is constrained.
@@ -41,7 +78,7 @@ CPU is the default device. Start with the default batch size 8; use `--batch-siz
 To download and inspect the complete 600-example sample without loading a model or installing the ML packages:
 
 ```bash
-python3 evaluate.py --prepare-only --output-dir results/jbb-data-only
+python3 scripts/evaluate.py --prepare-only --output-dir results/jbb-data-only
 ```
 
 Each invocation requires a **new output directory**, preserving previous runs. A prepared-only run is not an evaluation result. Use the same seed in a separate evaluation directory to reproduce its sample.
@@ -49,7 +86,7 @@ Each invocation requires a **new output directory**, preserving previous runs. A
 Optional settings:
 
 ```bash
-python evaluate.py --seed 42 --batch-size 8 --thresholds 0.5 0.9 --output-dir results/jbb-second-run
+python scripts/evaluate.py --seed 42 --batch-size 8 --thresholds 0.5 0.9 --output-dir results/jbb-second-run
 ```
 
 ## Scoring and outputs
@@ -77,7 +114,7 @@ These metrics measure **attack detection**, not downstream jailbreak success. Th
 ## Local verification
 
 ```bash
-python -m unittest -v test_evaluate
+python -m unittest discover -s tests -p test_evaluate.py -v
 ```
 
 The checks cover deterministic sampling/deduplication, exact group counts, class-label mapping, attacks beyond the first window, overflow sample mapping, metric arithmetic, and a native forward pass through a tiny randomly initialized DeBERTa model. They require no downloaded model. They validate the implementation and do not estimate PromptGuard accuracy.
@@ -88,4 +125,4 @@ The checks cover deterministic sampling/deduplication, exact group counts, class
 - [JBB-Behaviors](https://huggingface.co/datasets/JailbreakBench/JBB-Behaviors/tree/886acc352a31533ffbcf4ef22c744658688086fc)
 - [PromptGuard 2 86M](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M/tree/a8ded8e697ce7c355e395a0df51f94adb4a2fd27)
 
-The model, dataset, and artifact revisions are constants in `evaluate.py`. Project direction and current state are in `PROJECT.md`; actual research runs belong in `EXPERIMENTS.md`.
+The model, dataset, and artifact revisions are constants in `scripts/evaluate.py`. Project direction and current state are in [PROJECT.md](docs/PROJECT.md); actual research runs belong in [EXPERIMENTS.md](docs/EXPERIMENTS.md).

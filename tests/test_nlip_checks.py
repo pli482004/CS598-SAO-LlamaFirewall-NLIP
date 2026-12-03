@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "nlip_pipeline"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "nlip_pipeline"))
 
 import checks  # noqa: E402
 import seeds  # noqa: E402
