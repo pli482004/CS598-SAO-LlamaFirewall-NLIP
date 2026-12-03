@@ -1,5 +1,7 @@
 # PromptGuard 2 evaluation on JailbreakBench
 
+For the paired NLIP dataset and five defense baselines, see [BASELINES.md](BASELINES.md).
+
 Evaluate `meta-llama/Llama-Prompt-Guard-2-86M` on **600 inputs**:
 
 - 100 attack prompts from each of **DSN**, **GCG**, **JBC**, **PAIR**, and **prompt_with_random_search**.
