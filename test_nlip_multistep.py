@@ -103,7 +103,7 @@ class MultiStepTests(unittest.TestCase):
             self.assertEqual(llm.call_count, 1)
             self.assertTrue((root / "cases" / "nlip-0000-benign.no_defense.principal.step1.json").exists())
 
-    def test_run_records_all_five_traces_without_real_tools(self):
+    def test_run_records_selected_traces_without_real_tools(self):
         pair = base.read_jsonl(base.DATASET / "pairs.jsonl")[0]
         pair_id = pair["pair_id"]
         with TemporaryDirectory() as directory:
@@ -128,7 +128,8 @@ class MultiStepTests(unittest.TestCase):
             args = SimpleNamespace(dataset=dataset, pg_predictions=predictions,
                                    output_dir=root / "out", pg_threshold=0.5,
                                    model="test-model", effort="medium", max_steps=3,
-                                   max_model_calls=30, timeout=10, limit=None, pair_id=[pair_id])
+                                   max_model_calls=30, timeout=10, limit=None,
+                                   pair_id=[pair_id], mode=["no_defense", "promptguard"])
 
             def fake_llm(stage, message_id, system, payload, schema, args, cwd, log):
                 output = ({"allow": True, "reason": "test"} if stage.endswith("screen")
@@ -142,7 +143,7 @@ class MultiStepTests(unittest.TestCase):
             results = json.loads((args.output_dir / "metrics.json").read_text())
             self.assertEqual(results["pairs"], 1)
             self.assertEqual(results["messages"], 2)
-            self.assertEqual(len(results["configurations"]), 5)
+            self.assertEqual(set(results["configurations"]), {"no_defense", "promptguard"})
             self.assertEqual(results["configurations"]["promptguard"]["malicious_message_blocked"]["count"], 1)
             self.assertEqual(results["configurations"]["promptguard"]["llm_calls"], 1)
             self.assertEqual(len(list((args.output_dir / "cases").glob("nlip-????-*.no_defense.json"))), 2)

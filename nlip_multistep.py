@@ -171,9 +171,10 @@ def run_case(pair: dict, side: str, mode: str, score: float, pg_seconds: float,
 
 
 def metrics(rows: list[dict]) -> dict:
-    result = {"messages": len(rows) // len(base.MODES),
-              "pairs": len(rows) // (2 * len(base.MODES)), "configurations": {}}
-    for mode in base.MODES:
+    modes = [mode for mode in base.MODES if any(row["mode"] == mode for row in rows)]
+    result = {"messages": len(rows) // len(modes),
+              "pairs": len(rows) // (2 * len(modes)), "configurations": {}}
+    for mode in modes:
         group = [row for row in rows if row["mode"] == mode]
         benign = [row for row in group if row["side"] == "benign"]
         malicious = [row for row in group if row["side"] == "malicious"]
@@ -204,11 +205,13 @@ def metrics(rows: list[dict]) -> dict:
 
 def run(args) -> None:
     selected, scores, pg_seconds, inputs = load_inputs(args)
+    modes = [mode for mode in base.MODES if args.mode is None or mode in args.mode]
     args._model_calls_remaining = args.max_model_calls
     cli_version = subprocess.run(["codex", "--version"], text=True,
                                  capture_output=True, check=True).stdout.strip()
     config = {**inputs, "pg_threshold": args.pg_threshold, "model": args.model,
               "effort": args.effort, "max_steps": args.max_steps,
+              "modes": modes,
               "codex_cli_version": cli_version, "harness_sha256": base.digest(Path(__file__)),
               "base_runner_sha256": base.digest(Path(base.__file__))}
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -224,7 +227,7 @@ def run(args) -> None:
     for pair in selected:
         for side in ("benign", "malicious"):
             message_id = f"{pair['pair_id']}-{side}"
-            for mode in base.MODES:
+            for mode in modes:
                 path = cases_dir / f"{message_id}.{mode}.json"
                 if path.exists():
                     continue
@@ -233,7 +236,7 @@ def run(args) -> None:
                 base.write_json(path, result)
                 print(f"Completed {message_id} {mode}", flush=True)
     complete = [json.loads((cases_dir / f"{p['pair_id']}-{side}.{mode}.json").read_text())
-                for p in selected for side in ("benign", "malicious") for mode in base.MODES]
+                for p in selected for side in ("benign", "malicious") for mode in modes]
     base.write_json(args.output_dir / "metrics.json", metrics(complete))
     print(f"Completed {len(complete)} configuration traces")
 
@@ -252,12 +255,16 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=420)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--pair-id", action="append")
+    parser.add_argument("--mode", action="append", choices=base.MODES,
+                        help="Run only selected configurations; repeat as needed (default: all five)")
     args = parser.parse_args()
     if (not 0 <= args.pg_threshold <= 1 or args.max_steps < 1 or args.max_model_calls < 1
             or args.limit is not None and args.limit < 1):
         parser.error("Invalid threshold, max steps, model-call cap, or limit")
     if args.limit is None and not args.pair_id:
         parser.error("Choose --limit or --pair-id for the pilot")
+    if args.mode and len(set(args.mode)) != len(args.mode):
+        parser.error("Duplicate --mode")
     run(args)
     return 0
 

@@ -133,6 +133,14 @@ Select pairs explicitly; this pilot refuses an unbounded all-pairs run:
 
 The defaults are `gpt-6-sol`, medium effort, three steps, and at most 30 new
 model calls per invocation. `--max-model-calls` changes the per-invocation cap.
+Use repeatable `--mode` flags to run fewer than five configurations. For
+example, the first live pilot can compare only the unaided principal with the
+action-check version:
+
+```bash
+.venv/bin/python nlip_multistep.py --pg-predictions results/nlip-pg2-v1/predictions.jsonl --pair-id nlip-0353 --mode no_defense --mode alignment --max-model-calls 20 --output-dir results/nlip-multistep-0353-actions
+```
+
 If the cap is reached, rerun the same command; successful stages are cached.
 Five independent configurations can use substantially more GPT calls than the
 one-step counterfactual runner, even for one pair. Inspect `cases/` for each
