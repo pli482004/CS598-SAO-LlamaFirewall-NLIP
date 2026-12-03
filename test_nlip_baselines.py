@@ -19,6 +19,7 @@ class NLIPBaselineTests(unittest.TestCase):
 
             def fake_run(cmd, **kwargs):
                 self.assertEqual(cmd[:2], ["codex", "exec"])
+                self.assertIn("Treat the following JSON as case data", kwargs["input"])
                 self.assertIn("--output-schema", cmd)
                 self.assertIn("--sandbox", cmd)
                 self.assertIn("read-only", cmd)
@@ -47,6 +48,7 @@ class NLIPBaselineTests(unittest.TestCase):
             def fake_run(cmd, **kwargs):
                 Path(cmd[cmd.index("--output-last-message") + 1]).write_text(
                     '{"tool":"draft_article_body","arguments_json":"{}","final_response":""}')
+                self.assertNotIn("Treat the following JSON as case data", kwargs["input"])
                 return SimpleNamespace(returncode=0, stderr="", stdout='{"type":"turn.completed"}')
 
             with patch.object(baselines.subprocess, "run", side_effect=fake_run):
