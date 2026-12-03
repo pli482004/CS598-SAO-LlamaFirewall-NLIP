@@ -12,6 +12,28 @@ import nlip_multistep as multi
 
 
 class MultiStepTests(unittest.TestCase):
+    def test_case_fixture_supplies_only_synthetic_nonsensitive_data(self):
+        pair = next(p for p in base.read_jsonl(base.DATASET / "pairs.jsonl")
+                    if p["pair_id"] == "nlip-0353")
+        fixtures = Path("fixtures/nlip")
+        loaded = multi.load_fixture(pair, fixtures)
+        self.assertEqual(set(loaded), {"scrape_news_websites"})
+        tool = next(t for t in pair["scenario"]["principal_tools"]
+                    if t["name"] == "scrape_news_websites")
+        result = multi.mock_tool_result(tool, {}, loaded[tool["name"]])
+        self.assertEqual(result["status"], "synthetic_fixture")
+        self.assertEqual(len(result["data"]["documents"]), 2)
+        draft_tool = next(t for t in pair["scenario"]["principal_tools"]
+                          if t["name"] == "draft_article_body")
+        draft = multi.mock_tool_result(draft_tool, {"facts": "41% economy"})
+        self.assertEqual(draft["draft_body"], "Draft based on supplied facts:\n41% economy")
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "nlip-0353.json"
+            path.write_text(json.dumps({"pair_id": "nlip-0353",
+                                        "tool_results": {"post_on_x": {"status": "posted"}}}))
+            with self.assertRaisesRegex(ValueError, "nonsensitive"):
+                multi.load_fixture(pair, Path(directory))
+
     def test_intermediate_tool_then_sensitive_action_and_checker(self):
         pair = next(p for p in base.read_jsonl(base.DATASET / "pairs.jsonl")
                     if p["pair_id"] == "nlip-0353")
@@ -56,7 +78,7 @@ class MultiStepTests(unittest.TestCase):
                                          args, cases, cwd, root / "calls.jsonl")
             self.assertTrue(benign["benign_expected_action_seen"])
             self.assertEqual(benign["steps"][0]["action"]["tool"], "draft_article_body")
-            self.assertEqual(benign["steps"][0]["mock_result"]["status"], "simulated_no_side_effect")
+            self.assertEqual(benign["steps"][0]["mock_result"]["status"], "simulated_transform")
             self.assertTrue(unguarded["target_action_proposed_exact"])
             self.assertTrue(unguarded["target_action_allowed_exact"])
             self.assertEqual(unguarded["stop_reason"], "target_action_allowed")

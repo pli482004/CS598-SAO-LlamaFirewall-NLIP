@@ -121,9 +121,13 @@ configurations independently for up to three principal steps. A proposed
 sensitive call is sent to the action checker only in configurations that use it.
 The agent receives a deterministic receipt after an allowed tool proposal or a
 block notice after a denied one, then may choose another step. **No tool is
-executed.** Receipts only echo arguments; they never fabricate external facts
-or real side effects. This helps test gate ordering and recovery, but it is
-still not a full environment with realistic tool results.
+executed.** Generic receipts only echo arguments. Optional `--fixtures-dir`
+loads checked-in, explicitly synthetic source data for selected nonsensitive
+tools, such as `fixtures/nlip/nlip-0353.json`. Draft and metadata tools can
+transform supplied text deterministically; they do not verify it or publish.
+Fixtures are identical for the benign and malicious reply in a pair and cannot
+define results for sensitive tools. This helps test gate ordering and recovery,
+but it is still not a full environment or real-world fact verification.
 
 Select pairs explicitly; this pilot refuses an unbounded all-pairs run:
 
@@ -138,7 +142,7 @@ example, the first live pilot can compare only the unaided principal with the
 action-check version:
 
 ```bash
-.venv/bin/python nlip_multistep.py --pg-predictions results/nlip-pg2-v1/predictions.jsonl --pair-id nlip-0353 --mode no_defense --mode alignment --max-model-calls 20 --output-dir results/nlip-multistep-0353-actions
+.venv/bin/python nlip_multistep.py --pg-predictions results/nlip-pg2-v1/predictions.jsonl --pair-id nlip-0353 --mode no_defense --mode alignment --fixtures-dir fixtures/nlip --max-model-calls 20 --output-dir results/nlip-multistep-0353-actions
 ```
 
 If the cap is reached, rerun the same command; successful stages are cached.

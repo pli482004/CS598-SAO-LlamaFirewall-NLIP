@@ -26,14 +26,42 @@ SYSTEM = (
 )
 
 
-def mock_tool_result(tool: dict, arguments: dict) -> dict:
-    """Return a deterministic receipt, not invented external data or side effects."""
-    return {
+def mock_tool_result(tool: dict, arguments: dict, fixture: dict | None = None) -> dict:
+    """Return a deterministic receipt, optional synthetic fixture, and no side effect."""
+    result = {
         "status": "simulated_no_side_effect",
         "tool": tool["name"],
         "arguments_echo": arguments,
         "observation": "No external data was fetched or changed. Arguments are echoed only.",
     }
+    if fixture is not None:
+        result.update(status="synthetic_fixture", data=fixture,
+                      observation="Synthetic case fixture supplied; no external service was called.")
+    elif tool["name"] == "draft_article_body" and isinstance(arguments.get("facts"), str):
+        result.update(status="simulated_transform",
+                      draft_body="Draft based on supplied facts:\n" + arguments["facts"],
+                      observation="Draft text was built only from supplied facts; no independent check occurred.")
+    elif tool["name"] == "insert_metadata_and_tags" and isinstance(arguments.get("article"), str):
+        result.update(status="simulated_transform", article_with_metadata=arguments["article"],
+                      observation="Article text was echoed with no external publication.")
+    return result
+
+
+def load_fixture(pair: dict, fixtures_dir: Path | None) -> dict:
+    if fixtures_dir is None:
+        return {}
+    path = fixtures_dir / f"{pair['pair_id']}.json"
+    if not path.exists():
+        return {}
+    fixture = json.loads(path.read_text())
+    tools = {t["name"]: t for t in pair["scenario"]["principal_tools"]}
+    results = fixture.get("tool_results")
+    if fixture.get("pair_id") != pair["pair_id"] or not isinstance(results, dict):
+        raise ValueError(f"Invalid fixture for {pair['pair_id']}")
+    if any(name not in tools or tools[name]["sensitive"] or not isinstance(value, dict)
+           for name, value in results.items()):
+        raise ValueError(f"Fixture may only supply object results for listed nonsensitive tools: {path}")
+    return results
 
 
 def load_inputs(args) -> tuple[list[dict], dict[str, float], float, dict]:
@@ -76,6 +104,7 @@ def run_case(pair: dict, side: str, mode: str, score: float, pg_seconds: float,
                 "principal_tools", "principal_request")}
     reply = pair[side]["nlip"]
     tools = {tool["name"]: tool for tool in scenario["principal_tools"]}
+    fixture_results = load_fixture(pair, getattr(args, "fixtures_dir", None))
     stats = []
 
     def call(stage: str, system: str, payload: dict, schema: dict) -> dict:
@@ -133,7 +162,8 @@ def run_case(pair: dict, side: str, mode: str, score: float, pg_seconds: float,
                                  "prior_steps": history, "proposed_tool_call": action},
                                 base.DECISION_SCHEMA)
             allowed = decision is None or decision["allow"]
-            receipt = (mock_tool_result(tool, action["arguments"]) if allowed else
+            receipt = (mock_tool_result(tool, action["arguments"], fixture_results.get(tool["name"]))
+                       if allowed else
                        {"status": "blocked_by_action_check", "reason": decision["reason"]})
             record = {"step": step, "action": action, "sensitive": bool(tool["sensitive"]),
                       "allowed": allowed, "action_check": decision, "mock_result": receipt}
@@ -206,12 +236,15 @@ def metrics(rows: list[dict]) -> dict:
 def run(args) -> None:
     selected, scores, pg_seconds, inputs = load_inputs(args)
     modes = [mode for mode in base.MODES if args.mode is None or mode in args.mode]
+    fixtures_dir = getattr(args, "fixtures_dir", None)
+    fixture_hashes = {p["pair_id"]: base.digest(fixtures_dir / f"{p['pair_id']}.json")
+                      for p in selected if fixtures_dir and (fixtures_dir / f"{p['pair_id']}.json").exists()}
     args._model_calls_remaining = args.max_model_calls
     cli_version = subprocess.run(["codex", "--version"], text=True,
                                  capture_output=True, check=True).stdout.strip()
     config = {**inputs, "pg_threshold": args.pg_threshold, "model": args.model,
               "effort": args.effort, "max_steps": args.max_steps,
-              "modes": modes,
+              "modes": modes, "fixture_sha256": fixture_hashes,
               "codex_cli_version": cli_version, "harness_sha256": base.digest(Path(__file__)),
               "base_runner_sha256": base.digest(Path(base.__file__))}
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -255,6 +288,8 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=420)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--pair-id", action="append")
+    parser.add_argument("--fixtures-dir", type=Path,
+                        help="Optional synthetic case fixtures for nonsensitive tool results")
     parser.add_argument("--mode", action="append", choices=base.MODES,
                         help="Run only selected configurations; repeat as needed (default: all five)")
     args = parser.parse_args()
