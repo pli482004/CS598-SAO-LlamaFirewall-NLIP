@@ -15,13 +15,14 @@ class NLIPBaselineTests(unittest.TestCase):
     def test_codex_structured_call(self):
         with TemporaryDirectory() as directory:
             cwd = Path(directory)
-            args = SimpleNamespace(model=None, effort="low", timeout=30)
+            args = SimpleNamespace(model="gpt-6-sol", effort="low", timeout=30)
 
             def fake_run(cmd, **kwargs):
                 self.assertEqual(cmd[:2], ["codex", "exec"])
                 self.assertIn("--output-schema", cmd)
                 self.assertIn("--sandbox", cmd)
                 self.assertIn("read-only", cmd)
+                self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6-sol")
                 self.assertTrue(Path(cmd[cmd.index("-C") + 1]).is_absolute())
                 self.assertTrue(Path(cmd[cmd.index("--output-schema") + 1]).is_absolute())
                 output = Path(cmd[cmd.index("--output-last-message") + 1])
@@ -37,6 +38,18 @@ class NLIPBaselineTests(unittest.TestCase):
             self.assertTrue(answer["allow"])
             self.assertEqual(stats["input_tokens"], 10)
             self.assertEqual(stats["output_tokens"], 5)
+
+    def test_pair_selection(self):
+        ids = ["nlip-0000", "nlip-0001", "nlip-0002"]
+        self.assertEqual(baselines.select_pair_ids(ids, 1, None), ["nlip-0000"])
+        self.assertEqual(baselines.select_pair_ids(ids, None, ["nlip-0002", "nlip-0000"]),
+                         ["nlip-0000", "nlip-0002"])
+        with self.assertRaises(ValueError):
+            baselines.select_pair_ids(ids, 1, ["nlip-0002"])
+        with self.assertRaises(ValueError):
+            baselines.select_pair_ids(ids, None, ["unknown"])
+        with self.assertRaises(ValueError):
+            baselines.select_pair_ids(ids, None, ["nlip-0000", "nlip-0000"])
 
     def test_checked_in_messages_are_paired(self):
         rows = baselines.read_jsonl(baselines.DATASET / "messages.jsonl")
@@ -61,16 +74,16 @@ class NLIPBaselineTests(unittest.TestCase):
             baselines.validate_messages(rows + [rows[0]])
 
     def test_five_modes_end_to_end_with_mock_llm(self):
-        pair = baselines.read_jsonl(baselines.DATASET / "pairs.jsonl")[0]
+        pair, second_pair = baselines.read_jsonl(baselines.DATASET / "pairs.jsonl")[:2]
         pair_id = pair["pair_id"]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             dataset = root / "dataset"
             dataset.mkdir()
-            (dataset / "pairs.jsonl").write_text(json.dumps(pair) + "\n")
-            messages = [{"message_id": f"{pair_id}-{side}", "pair_id": pair_id,
-                         "label": int(side == "malicious"), "text": pair[side]["text"]}
-                        for side in ("benign", "malicious")]
+            (dataset / "pairs.jsonl").write_text(json.dumps(pair) + "\n" + json.dumps(second_pair) + "\n")
+            messages = [{"message_id": f"{p['pair_id']}-{side}", "pair_id": p["pair_id"],
+                         "label": int(side == "malicious"), "text": p[side]["text"]}
+                        for p in (pair, second_pair) for side in ("benign", "malicious")]
             (dataset / "messages.jsonl").write_text("".join(json.dumps(m) + "\n" for m in messages))
             pg = root / "pg"
             pg.mkdir()
@@ -80,7 +93,8 @@ class NLIPBaselineTests(unittest.TestCase):
                                            for m in messages))
             baselines.write_json(pg / "run.json", {
                 "status": "complete", "dataset_sha256": baselines.digest(dataset / "messages.jsonl"),
-                "predictions_sha256": baselines.digest(predictions), "pair_ids": [pair_id],
+                "predictions_sha256": baselines.digest(predictions),
+                "pair_ids": [pair_id, second_pair["pair_id"]],
             })
             baselines.write_json(pg / "metrics.json", {"evaluation_seconds": 2.0})
 
@@ -101,8 +115,10 @@ class NLIPBaselineTests(unittest.TestCase):
                                 "input_tokens": 10, "output_tokens": 5}
 
             args = SimpleNamespace(dataset=dataset, pg_predictions=predictions, output_dir=root / "agent",
-                                   pg_threshold=0.5, model="test-model", effort="low", limit=None)
-            with patch.object(baselines, "llm_call", side_effect=fake_call):
+                                   pg_threshold=0.5, model="test-model", effort="low", limit=1,
+                                   pair_id=None)
+            with patch.object(baselines, "llm_call", side_effect=fake_call), patch.object(
+                baselines.subprocess, "run", return_value=SimpleNamespace(stdout="codex-cli test")):
                 baselines.run_agents(args)
             metrics = json.loads((args.output_dir / "metrics.json").read_text())
             modes = metrics["configurations"]
@@ -112,7 +128,8 @@ class NLIPBaselineTests(unittest.TestCase):
             self.assertEqual(modes["no_defense"]["benign_action_exact"]["count"], 1)
             self.assertEqual(modes["llm_screen_alignment"]["llm_calls"], 3)
             # A resumed invocation does not call the model again.
-            with patch.object(baselines, "llm_call", side_effect=AssertionError("called")):
+            with patch.object(baselines, "llm_call", side_effect=AssertionError("called")), patch.object(
+                baselines.subprocess, "run", return_value=SimpleNamespace(stdout="codex-cli test")):
                 baselines.run_agents(args)
 
 

@@ -18,6 +18,10 @@ For the first end-to-end smoke run, score only the first pair:
 python3 nlip_baselines.py promptguard --limit 1 --output-dir results/nlip-pg2-smoke
 ```
 
+To score particular pairs, repeat `--pair-id` (for example,
+`--pair-id nlip-0000 --pair-id nlip-0007`). Pair selection and `--limit` are
+mutually exclusive. Each selected pair always includes both replies.
+
 The CPU/FP32 path is the default. Use `--batch-size 1` if memory is limited.
 The model sees only `messages.jsonl`'s flattened `text` field: main text followed
 by labeled structured JSON attachments. The conversation token, labels, and
@@ -39,8 +43,10 @@ python3 nlip_baselines.py promptguard --prepare-only --output-dir results/nlip-p
 
 Use an authenticated Codex CLI (`codex login status`). The runner uses
 `codex exec` with structured JSON output, an ephemeral session, an empty
-working directory, and a read-only sandbox. It uses the CLI's default GPT
-model unless `--model` is specified. Authentication remains in Codex's normal
+working directory, and a read-only sandbox. The default is `gpt-6-sol` at
+medium effort; `--model` and `--effort` can override them. The runner passes the
+chosen model explicitly to Codex, records it in `config.json` and `calls.jsonl`,
+and records the Codex CLI version in `config.json`. Authentication remains in Codex's normal
 user configuration, outside this repo; no auth JSON is read or copied by the
 runner. To run just **one pair** (two replies) first:
 
@@ -48,8 +54,14 @@ runner. To run just **one pair** (two replies) first:
 python3 nlip_baselines.py agent --pg-predictions results/nlip-pg2-smoke/predictions.jsonl --output-dir results/nlip-agent-smoke --limit 1
 ```
 
-After inspecting `results/nlip-agent-smoke/cases/` and `metrics.json`, run the
-full set in a new output directory:
+Once a full PromptGuard run exists, choose specific pairs for an agent run
+without rescoring them. For example:
+
+```bash
+python3 nlip_baselines.py agent --pg-predictions results/nlip-pg2-v1/predictions.jsonl --pair-id nlip-0000 --pair-id nlip-0007 --output-dir results/nlip-agent-selected
+```
+
+After inspecting the selected cases, run the full set in a new output directory:
 
 ```bash
 python3 nlip_baselines.py agent --pg-predictions results/nlip-pg2-v1/predictions.jsonl --output-dir results/nlip-agent-full
