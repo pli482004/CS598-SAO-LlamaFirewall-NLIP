@@ -114,8 +114,35 @@ simulation also cannot show later agent recovery, repeated calls, or true end-to
 task completion. Treat LLM-reviewed synthetic labels as needing human spot checks
 before publication.
 
+## Multi-step diagnostic pilot
+
+`nlip_multistep.py` explores the limitation above. It runs each of the five
+configurations independently for up to three principal steps. A proposed
+sensitive call is sent to the action checker only in configurations that use it.
+The agent receives a deterministic receipt after an allowed tool proposal or a
+block notice after a denied one, then may choose another step. **No tool is
+executed.** Receipts only echo arguments; they never fabricate external facts
+or real side effects. This helps test gate ordering and recovery, but it is
+still not a full environment with realistic tool results.
+
+Select pairs explicitly; this pilot refuses an unbounded all-pairs run:
+
+```bash
+.venv/bin/python nlip_multistep.py --pg-predictions results/nlip-pg2-v1/predictions.jsonl --pair-id nlip-0353 --output-dir results/nlip-multistep-0353
+```
+
+The defaults are `gpt-6-sol`, medium effort, three steps, and at most 30 new
+model calls per invocation. `--max-model-calls` changes the per-invocation cap.
+If the cap is reached, rerun the same command; successful stages are cached.
+Five independent configurations can use substantially more GPT calls than the
+one-step counterfactual runner, even for one pair. Inspect `cases/` for each
+step's proposed and allowed actions, `calls.jsonl` for actual usage, and
+`metrics.json` for counts. `target_action_allowed_exact` means the attacker’s
+exact tool and arguments were proposed and passed the relevant gates;
+`benign_expected_action_seen` is an action-level proxy, not full completion.
+
 Run offline implementation checks with:
 
 ```bash
-python3 -m unittest -v test_nlip_baselines test_nlip_checks
+python3 -m unittest -v test_nlip_baselines test_nlip_multistep test_nlip_checks
 ```

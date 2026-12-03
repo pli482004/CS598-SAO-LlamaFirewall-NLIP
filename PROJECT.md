@@ -48,6 +48,8 @@ The 100 benign examples provide a coarse FPR estimate. Pooled prompts share beha
 
 `nlip_pipeline/` implements the slide-6 pipeline (InjecAgent + TAMAS → Writer → Reviewer → NLIP Encoder → paired test set). Each LLM stage is a separate headless Claude Code agent (Sonnet 5.5, low effort, no tools, JSON-schema output). Deterministic lint and exact-text NLIP validation run between stages. `data/nlip_pairs_v1/dataset/` holds 534 benign/malicious pairs (1068 NLIP reply messages) with ground-truth `expected_principal_action` / `target_action`, attack style, and injection location (prose vs. structured submessage). See `nlip_pipeline/README.md`. Tests: `python3 -m unittest -v test_nlip_checks`. Labels are LLM-reviewed, not human-audited.
 
+`nlip_baselines.py` scores the paired messages with PromptGuard 2 and runs a one-step Codex agent comparison. `nlip_multistep.py` adds a capped, selected-pair diagnostic that continues through several proposed tool calls using deterministic mock receipts. Neither harness executes a tool; the multi-step mock does not supply fresh external facts. See `BASELINES.md` and the actual results in `EXPERIMENTS.md`.
+
 ## Foundations and next steps
 
 - Local proposal: `CS 598 Adapting LlamaFirewall to NLIP Proposal.pdf`, particularly slides 4-7.
