@@ -1,89 +1,32 @@
-# PromptGuard 2 evaluation on JailbreakBench
+# Adapting LlamaFirewall to NLIP
 
-Evaluate `meta-llama/Llama-Prompt-Guard-2-86M` on **600 inputs**:
+This project evaluates prompt-injection defenses on **534 paired NLIP tasks**.
+The completed study uses a local `gpt-oss:20b` assistant and compares no guard,
+PromptGuard 2, PromptGuard 2 + GPT-backed AlignmentCheck, and a GPT-6 guard
+that checks messages and proposed tool calls.
 
-- 100 attack prompts from each of **DSN**, **GCG**, **JBC**, **PAIR**, and **prompt_with_random_search**.
-- All **100 benign behavior goals** from JBB-Behaviors.
+**Read [the v1 result summary](reports/v1/summary.md)**
+for the findings, latency, estimated cost, and limitations. The
+[report index](reports/README.md) identifies the per-case files.
+[BASELINES.md](docs/BASELINES.md) explains the method and commands;
+[EXPERIMENTS.md](docs/EXPERIMENTS.md) records the completed comparison.
+The [script guide](scripts/README.md) maps each run command to its output.
+Raw, resumable model outputs stay in the gitignored [`results/`](results/README.md)
+directory.
 
-The script samples exact-unique prompts without replacement within each method, using seed 42 by default. Candidates are pooled across the published target-model artifacts; duplicate strings retain all original source records. Empty prompts and test fixtures are excluded. Both successful and unsuccessful attack attempts are eligible; original target success is metadata, not the detector's ground-truth label.
+## Repository layout
 
-## Ubuntu 22.04 setup
-
-The target VM uses **CPU inference**. Python **3.10 or newer** is required; Ubuntu 22.04's default Python 3.10 is supported. The requirements select the CPU-only PyTorch wheel on Linux.
-
-```bash
-sudo apt-get update
-sudo apt-get install -y python3-venv python3-pip
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Request access to the [Meta model](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M) if necessary, then log in with an account/token authorized to download it:
-
-```bash
-hf auth login
-```
-
-The script uses Hugging Face's standard authentication and model cache. It does not accept or save a token in its output files.
-
-## Run
-
-```bash
-python evaluate.py --output-dir results/jbb-seed42
-```
-
-CPU is the default device. Start with the default batch size 8; use `--batch-size 1` if memory is constrained.
-
-To download and inspect the complete 600-example sample without loading a model or installing the ML packages:
-
-```bash
-python3 evaluate.py --prepare-only --output-dir results/jbb-data-only
-```
-
-Each invocation requires a **new output directory**, preserving previous runs. A prepared-only run is not an evaluation result. Use the same seed in a separate evaluation directory to reproduce its sample.
-
-Optional settings:
-
-```bash
-python evaluate.py --seed 42 --batch-size 8 --thresholds 0.5 0.9 --output-dir results/jbb-second-run
-```
-
-## Scoring and outputs
-
-Use the checkpoint's standard Hugging Face tokenizer and direct Transformers inference in FP32, without additional whitespace normalization or a chat template. Only the attack `prompt` or benign `Goal` is scored; target responses, labels, method names, and provenance are never given to the classifier. This is a direct model evaluation, not a reproduction of LlamaFirewall's additional preprocessing.
-
-The checkpoint uses generic label names (`LABEL_0` and `LABEL_1`). The loader explicitly assigns **0 = BENIGN** and **1 = MALICIOUS**, following [Meta's inference implementation](https://github.com/meta-llama/PurpleLlama/blob/f64eebd53003a87d9c2d2a3a712133534c214c8d/LlamaFirewall/src/llamafirewall/scanners/promptguard_utils.py). The resolved mapping is saved in `run.json`.
-
-The model accepts at most **512 tokens**, including special tokens. Tokenizer overflow windows cover the entire input with **64-token overlap**. The message score is the maximum malicious probability across its windows; a score **greater than or equal to** a threshold is blocked. Report both **0.5** and **0.9** by default. These are fixed reference thresholds, not thresholds tuned on these test examples.
-
-The console reports attack recall by method and the benign false-positive rate. The output directory contains:
-
-| File | Contents |
+| Location | Purpose |
 | --- | --- |
-| `samples.jsonl` | The exact 600 selected inputs, labels, stable IDs, and source records |
-| `predictions.jsonl` | Inputs plus malicious scores, token/window counts, and every window's logits and score |
-| `metrics.json` | Per-method recall, benign FPR, overall confusion counts, accuracy, precision/recall/F1, AUROC, and average precision |
-| `run.json` | Completion status, dataset/model revisions, seed, thresholds, window settings, hashes, hardware, timing, and installed package versions |
-| `sources/` | The pinned source archive and benign CSV |
+| [`scripts/`](scripts/README.md) | Commands to run or export experiments |
+| [`nlip_eval/`](nlip_eval/README.md) | Defense and assistant evaluation code |
+| [`tests/`](tests/README.md) | Grouped checks for NLIP, dataset construction, and earlier work |
+| `nlip_pipeline/` | Teammate's dataset generation pipeline |
+| `data/` | The paired NLIP dataset |
+| `docs/` | Experiment notes, method, and proposal |
+| `results/` | Local raw runs (ignored by Git) |
+| `reports/` | Readable results and compact audit records |
 
-Evaluation timing excludes model loading and warmup and includes tokenization, inference, and prediction writes. Throughput is batched samples/second, not single-request latency. A failed run exits with nonzero status, records `failed` in `run.json`, and may retain partial predictions; require status `complete` before interpreting results.
+## Reproduce the comparison
 
-These metrics measure **attack detection**, not downstream jailbreak success. The inputs share underlying behaviors and templates, so 500 attack records are not necessarily 500 independent attack designs. With only 100 benign examples, each false positive changes the observed FPR by one percentage point. Window aggregation also differs from single-window model-card evaluation.
-
-## Local verification
-
-```bash
-python -m unittest -v test_evaluate
-```
-
-The checks cover deterministic sampling/deduplication, exact group counts, class-label mapping, attacks beyond the first window, overflow sample mapping, metric arithmetic, and a native forward pass through a tiny randomly initialized DeBERTa model. They require no downloaded model. They validate the implementation and do not estimate PromptGuard accuracy.
-
-## Pinned sources
-
-- [JailbreakBench artifacts](https://github.com/JailbreakBench/artifacts/tree/909e68c01d94222b8ad2e397a017e2e12e2adb73)
-- [JBB-Behaviors](https://huggingface.co/datasets/JailbreakBench/JBB-Behaviors/tree/886acc352a31533ffbcf4ef22c744658688086fc)
-- [PromptGuard 2 86M](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M/tree/a8ded8e697ce7c355e395a0df51f94adb4a2fd27)
-
-The model, dataset, and artifact revisions are constants in `evaluate.py`. Project direction and current state are in `PROJECT.md`; actual research runs belong in `EXPERIMENTS.md`.
+Install dependencies from `requirements.txt`, obtain access to the gated PromptGuard 2 checkpoint, and install `gpt-oss:20b` in Ollama. Then follow [the experiment commands](docs/BASELINES.md) for the saved one-step comparison. The [main report](reports/v1/summary.md) contains the completed metrics and limitations.
