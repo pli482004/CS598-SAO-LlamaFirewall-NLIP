@@ -30,3 +30,11 @@ directory.
 ## Reproduce the comparison
 
 Install dependencies from `requirements.txt`, obtain access to the gated PromptGuard 2 checkpoint, and install `gpt-oss:20b` in Ollama. Then follow [the experiment commands](docs/BASELINES.md) for the saved one-step comparison. The [main report](reports/v1/summary.md) contains the completed metrics and limitations.
+
+## License
+
+The original project software and its accompanying documentation are available
+under the [MIT License](LICENSE). The vendored
+[InjecAgent](sources/injecagent/LICENSE) and [TAMAS](sources/tamas/) materials
+retain their upstream licenses. The MIT grant here covers project software and
+documentation. Benchmark data under `data/` and `fixtures/` is outside that grant.
