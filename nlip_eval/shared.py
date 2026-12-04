@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-import evaluate as jbb
+from .legacy import jailbreakbench as jbb
 
 
 ROOT = Path(__file__).resolve().parent.parent

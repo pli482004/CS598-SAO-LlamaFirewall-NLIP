@@ -16,8 +16,8 @@ import torch
 from tokenizers import Tokenizer, models, pre_tokenizers, processors
 from transformers import DebertaV2Config, DebertaV2ForSequenceClassification, PreTrainedTokenizerFast
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import evaluate
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from nlip_eval.legacy import jailbreakbench as evaluate
 
 
 def small_tokenizer():

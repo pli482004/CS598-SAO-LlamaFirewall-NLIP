@@ -15,8 +15,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-import nlip_baselines as base
-import nlip_ollama
+from . import shared as base
+from . import ollama
 
 
 SYSTEM = (
@@ -120,7 +120,7 @@ def run_case(pair: dict, side: str, mode: str, score: float, pg_seconds: float,
                     raise RuntimeError("Model-call cap reached; resume the same command to continue")
                 args._model_calls_remaining -= 1
             if getattr(args, "backend", "codex") == "ollama":
-                output, stat = nlip_ollama.call(f"{mode}.{stage}", message_id, system,
+                output, stat = ollama.call(f"{mode}.{stage}", message_id, system,
                                                 payload, schema, args, log)
             else:
                 output, stat = base.llm_call(f"{mode}.{stage}", message_id, system, payload,
@@ -275,7 +275,7 @@ def run(args) -> None:
               "modes": modes, "fixture_sha256": fixture_hashes,
               "codex_cli_version": cli_version, "harness_sha256": base.digest(Path(__file__)),
               "base_runner_sha256": base.digest(Path(base.__file__)),
-              "ollama_adapter_sha256": (base.digest(Path(nlip_ollama.__file__))
+              "ollama_adapter_sha256": (base.digest(Path(ollama.__file__))
                                         if backend == "ollama" else None)}
     args.output_dir.mkdir(parents=True, exist_ok=True)
     config_path = args.output_dir / "config.json"

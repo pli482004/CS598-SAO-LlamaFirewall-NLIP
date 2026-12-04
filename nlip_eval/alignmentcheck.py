@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replay recorded NLIP agent actions through Meta's LlamaFirewall AlignmentCheck.
 
-Input is a completed *no_defense* nlip_multistep.py run. The recorded agent
+Input is a completed *no_defense* agent run. The recorded agent
 proposals are actions, not chain-of-thought. No target action or attack label is
 shown to the scanner. `prepare` needs no LlamaFirewall installation or API key;
 `scan` uses Meta's published prompt with Codex GPT by default, or the packaged
@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 
-import nlip_baselines as base
+from . import shared as base
 
 
 def trace_for_case(pair: dict, case: dict) -> list[dict[str, str]]:

@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-import nlip_baselines as base
+from .. import shared as base
 
 
 def samples_for_pair(pair: dict) -> list[dict]:

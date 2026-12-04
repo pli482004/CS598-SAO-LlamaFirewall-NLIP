@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import nlip_actioncheck as actioncheck
-import nlip_baselines as base
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from nlip_eval.legacy import actioncheck
+from nlip_eval import shared as base
 
 
 class ActionCheckTests(unittest.TestCase):

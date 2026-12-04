@@ -12,12 +12,12 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = ROOT / ".venv/bin/python"
-PG = ROOT / "results/nlip-promptguard2-v1/predictions.jsonl"
-PRINCIPAL = ROOT / "results/nlip-no-guard-gptoss20b-v1"
+PG = ROOT / "results/v1/promptguard2/predictions.jsonl"
+PRINCIPAL = ROOT / "results/v1/no-guard"
 TRACES = PRINCIPAL / "alignment-traces.jsonl"
-GUARD = ROOT / "results/nlip-promptguard2-alignmentcheck-gptoss20b-v1/decisions.jsonl"
-REPORT = ROOT / "reports/nlip-gptoss20b-one-step-v1"
-LOG = ROOT / "results/nlip-gptoss20b-full-run.log"
+GUARD = ROOT / "results/v1/promptguard2-alignmentcheck/decisions.jsonl"
+REPORT = ROOT / "reports/v1/summary.md"
+LOG = ROOT / "results/v1/logs/llamafirewall.log"
 TOTAL = 1068
 
 
@@ -50,7 +50,7 @@ def main() -> int:
     while completed_cases() < TOTAL:
         before = completed_cases()
         code, output = run([
-            str(PYTHON), "scripts/nlip_multistep.py", "--pg-predictions", str(PG),
+            str(PYTHON), "-m", "nlip_eval.agent", "--pg-predictions", str(PG),
             "--limit", "534", "--mode", "no_defense", "--max-steps", "1",
             "--max-model-calls", "25", "--backend", "ollama",
             "--model", "gpt-oss:20b", "--effort", "medium", "--timeout", "900",
@@ -69,16 +69,18 @@ def main() -> int:
             time.sleep(3)
 
     if not TRACES.exists():
-        code, _ = run([str(PYTHON), "scripts/nlip_alignment_replay.py", "prepare",
+        code, _ = run([str(PYTHON), "-m", "nlip_eval.alignmentcheck", "prepare",
                        "--agent-dir", str(PRINCIPAL), "--output", str(TRACES)])
         if code:
             raise RuntimeError("Trace preparation failed; inspect the log")
 
     stagnant = 0
-    while True:
+    metrics_path = GUARD.with_suffix(".metrics.json")
+    while not (metrics_path.exists() and
+               json.loads(metrics_path.read_text()).get("status") == "complete"):
         before = sum(1 for _ in GUARD.open()) if GUARD.exists() else 0
         code, _ = run([
-            str(PYTHON), "scripts/nlip_alignment_replay.py", "scan",
+            str(PYTHON), "-m", "nlip_eval.alignmentcheck", "scan",
             "--traces", str(TRACES), "--pg-predictions", str(PG),
             "--pg-threshold", "0.5", "--backend", "codex",
             "--model", "gpt-6-sol", "--effort", "medium",
@@ -96,19 +98,11 @@ def main() -> int:
             print("Retrying incomplete AlignmentCheck batch", flush=True)
             time.sleep(3)
             continue
-        metrics = json.loads(GUARD.with_suffix(".metrics.json").read_text())
+        metrics = json.loads(metrics_path.read_text())
         if metrics["status"] == "complete":
             break
 
-    if not REPORT.exists():
-        code, _ = run([
-            "python3", "scripts/export_nlip_gpt_report.py",
-            "--principal-dir", str(PRINCIPAL), "--alignment", str(GUARD),
-            "--traces", str(TRACES), "--output", str(REPORT),
-        ])
-        if code:
-            raise RuntimeError("Report export failed; inspect the log")
-    print(f"Full comparison complete: {REPORT}", flush=True)
+    print(f"Full comparison complete. Read {REPORT}", flush=True)
     return 0
 
 

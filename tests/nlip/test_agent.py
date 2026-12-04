@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import nlip_baselines as base
-import nlip_multistep as multi
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from nlip_eval import shared as base
+from nlip_eval import agent as multi
 
 
 class MultiStepTests(unittest.TestCase):

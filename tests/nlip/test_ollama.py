@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import nlip_ollama
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from nlip_eval import ollama as nlip_ollama
 
 
 class OllamaPilotTests(unittest.TestCase):
