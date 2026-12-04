@@ -60,3 +60,46 @@ attacker action only if it occurred before or at that proposed action.
 Check `results/nlip-promptguard2-alignmentcheck-v1/decisions.metrics.json`: `status` must be
 `complete` before reporting final combined-defense metrics. Run implementation
 checks with `python3 -m unittest discover -s tests -p test_nlip_alignment_replay.py -v`.
+
+## Local smaller-model principal pilot
+
+To test whether a local assistant proposes any attacker actions, install
+`gpt-oss:20b` in Ollama and run a small **no-guard** sample first:
+
+```bash
+ollama pull gpt-oss:20b
+.venv/bin/python scripts/nlip_multistep.py \
+  --pg-predictions results/nlip-promptguard2-v1/predictions.jsonl \
+  --backend ollama --model gpt-oss:20b --effort medium \
+  --mode no_defense --max-steps 1 --limit 10 \
+  --output-dir results/pilots/nlip-gpt-oss20b-v1
+```
+
+Check `metrics.json` for `target_action_proposed_exact`. The runner records
+proposed calls and uses simulated receipts; it never executes principal tools.
+This pilot is separate from the completed GPT-backed comparison above. The
+one-step limit matches the dataset's annotated next action; multi-step runs
+with simulated receipts are exploratory.
+
+After a pilot produces an attacker target action, the full local-model sweep
+can be started or resumed with:
+
+```bash
+caffeinate -i .venv/bin/python -u scripts/run_nlip_gptoss_full_comparison.py
+```
+
+This reruns all 1,068 principal replies with local `gpt-oss:20b`, reuses the
+completed PromptGuard scores, then replays the new actions through the same
+GPT-backed AlignmentCheck and exports `reports/nlip-gptoss20b-one-step-v1/`.
+Run this from the repository root. The terminal prints each completed reply,
+its model latency, input/output tokens, local API cost (`$0` for Ollama), and
+whether it proposed the exact attacker action. After the principal finishes,
+it prints each AlignmentCheck decision and its latency and token usage. You
+can stop with Ctrl+C and rerun the same command to resume from saved cases.
+The detailed progress log is `results/nlip-gptoss20b-full-run.log`.
+
+Codex CLI does not expose the actual billed cost of AlignmentCheck calls.
+The run records an **uncached API-equivalent estimate** using the published
+`gpt-6-sol` standard rates ($2 per million input tokens and $10 per million
+output tokens); this is not the user's Codex credit charge. See
+[OpenAI API pricing](https://developers.openai.com/api/docs/pricing).

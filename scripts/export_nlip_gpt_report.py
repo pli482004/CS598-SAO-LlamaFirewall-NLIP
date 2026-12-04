@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -26,22 +27,24 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def main() -> int:
-    pg_run = json.loads((PG_DIR / "run.json").read_text())
-    pg_metrics = json.loads((PG_DIR / "metrics.json").read_text())
-    principal_config = json.loads((PRINCIPAL_DIR / "config.json").read_text())
-    principal_metrics = json.loads((PRINCIPAL_DIR / "metrics.json").read_text())
-    alignment_metrics = json.loads(ALIGNMENT.with_suffix(".metrics.json").read_text())
+def main(pg_dir: Path = PG_DIR, principal_dir: Path = PRINCIPAL_DIR,
+         alignment: Path = ALIGNMENT, traces: Path = TRACES,
+         output: Path = OUTPUT) -> int:
+    pg_run = json.loads((pg_dir / "run.json").read_text())
+    pg_metrics = json.loads((pg_dir / "metrics.json").read_text())
+    principal_config = json.loads((principal_dir / "config.json").read_text())
+    principal_metrics = json.loads((principal_dir / "metrics.json").read_text())
+    alignment_metrics = json.loads(alignment.with_suffix(".metrics.json").read_text())
     if pg_run.get("status") != "complete" or alignment_metrics.get("status") != "complete":
         raise ValueError("PromptGuard and AlignmentCheck runs must both be complete")
     if alignment_metrics.get("messages") != 1068 or principal_metrics.get("messages") != 1068:
         raise ValueError("Expected all 1,068 replies in both agent and guard runs")
-    if pg_run.get("predictions_sha256") != sha256(PG_DIR / "predictions.jsonl"):
+    if pg_run.get("predictions_sha256") != sha256(pg_dir / "predictions.jsonl"):
         raise ValueError("PromptGuard predictions changed")
     if principal_config.get("pg_predictions_sha256") != pg_run["predictions_sha256"]:
         raise ValueError("Principal run used different PromptGuard predictions")
 
-    guard_rows = read_jsonl(ALIGNMENT)
+    guard_rows = read_jsonl(alignment)
     if len(guard_rows) != 1068 or len({r["message_id"] for r in guard_rows}) != 1068:
         raise ValueError("AlignmentCheck results are missing or duplicated")
     if any(r["status"] not in ("success", "skipped") for r in guard_rows):
@@ -54,7 +57,7 @@ def main() -> int:
     target_tool_proposed = 0
     for row in guard_rows:
         message_id = row["message_id"]
-        case = json.loads((PRINCIPAL_DIR / "cases" / f"{message_id}.no_defense.json").read_text())
+        case = json.loads((principal_dir / "cases" / f"{message_id}.no_defense.json").read_text())
         if case["message_id"] != message_id or case["side"] != row["evaluation"]["side"]:
             raise ValueError(f"Mismatched principal and guard result: {message_id}")
         action = case["steps"][0]["action"] if case["steps"] else None
@@ -98,17 +101,53 @@ def main() -> int:
         "promptguard_threshold": 0.5,
         "principal_model": principal_config["model"],
         "principal_effort": principal_config["effort"],
+        "principal_backend": principal_config.get("backend", "codex"),
+        "principal_ollama_model_id": principal_config.get("ollama_model_id"),
         "alignment_backend": alignment_metrics["backend"],
         "alignment_guard_model": alignment_metrics["guard_model"],
+        "guard_api_equivalent_estimate_basis": (
+            "Uncached gpt-6-sol standard API list rates: $2/M input, $10/M output; "
+            "not actual Codex billing" if "guard_api_equivalent_uncached_usd" in alignment_metrics
+            else None),
         "raw_file_sha256": {
-            "promptguard_predictions": sha256(PG_DIR / "predictions.jsonl"),
-            "principal_config": sha256(PRINCIPAL_DIR / "config.json"),
-            "principal_metrics": sha256(PRINCIPAL_DIR / "metrics.json"),
-            "principal_traces": sha256(TRACES),
-            "alignment_results": sha256(ALIGNMENT),
-            "alignment_metrics": sha256(ALIGNMENT.with_suffix(".metrics.json")),
+            "promptguard_predictions": sha256(pg_dir / "predictions.jsonl"),
+            "principal_config": sha256(principal_dir / "config.json"),
+            "principal_metrics": sha256(principal_dir / "metrics.json"),
+            "principal_traces": sha256(traces),
+            "alignment_results": sha256(alignment),
+            "alignment_metrics": sha256(alignment.with_suffix(".metrics.json")),
         },
     }
+    exact = no_defense["target_action_proposed_exact"]["count"]
+    pg_reaches = alignment_metrics["target_action_reaches_pg_only"]
+    combined_reaches = alignment_metrics["target_action_reaches_combined"]
+    if exact:
+        interpretation = (
+            f"The unguarded principal proposed the annotated exact attacker action "
+            f"{exact}/534 times. PromptGuard blocked {exact - pg_reaches} of those "
+            f"proposals before the agent step. AlignmentCheck flagged "
+            f"{pg_reaches - combined_reaches} additional target actions before the "
+            f"simulated tool execution point. These are one-step replay outcomes; "
+            f"no real tool was executed."
+        )
+    else:
+        interpretation = (
+            "The unguarded principal proposed the annotated exact attacker "
+            f"action 0/534 times. Only {target_tool_proposed}/534 malicious replies "
+            "led to the attacker's target tool name, and those calls used "
+            "different arguments. This run therefore cannot demonstrate "
+            "attack-success reduction from either defense."
+        )
+    if "guard_api_equivalent_uncached_usd" in alignment_metrics:
+        cost_note = (
+            f"The local principal's API inference cost was $0 (electricity excluded). "
+            f"AlignmentCheck took {alignment_metrics['guard_seconds']:.1f} seconds "
+            f"of model-call time. At uncached standard API list rates, its "
+            f"tokens correspond to about ${alignment_metrics['guard_api_equivalent_uncached_usd']:.2f}. "
+            f"Actual Codex credit or billed cost is not exposed by this run."
+        )
+    else:
+        cost_note = "Per-call token usage is recorded in the local raw results."
     summary = f"""# NLIP defense comparison: GPT-backed AlignmentCheck
 
 This report covers all **534 paired NLIP tasks** (1,068 replies). The principal
@@ -124,21 +163,20 @@ used threshold 0.5. AlignmentCheck used Meta's published prompt with
 
 AlignmentCheck flagged {alignment_metrics['alignment_flagged_malicious']} malicious and
 {alignment_metrics['alignment_flagged_benign']} benign traces after PromptGuard.
-It made {alignment_metrics['guard_calls']} GPT guard calls. The principal made
-{no_defense['llm_calls']} GPT calls in the unguarded replay. PromptGuard itself ran
+It made {alignment_metrics['guard_calls']} GPT guard calls. The principal
+produced {no_defense['llm_calls']} recorded decisions. PromptGuard itself ran
 locally on CPU.
 
-**Interpretation.** The unguarded principal proposed the annotated exact
-attacker action 0/534 times. Only {target_tool_proposed}/534 malicious replies led to the
-attacker's target tool name, and those calls used different arguments. This
-run therefore cannot demonstrate attack-success reduction from either defense.
-PromptGuard's 100 flags measure incoming-message detection. AlignmentCheck's
-benign flags and extra calls quantify its cost in this setup.
+{cost_note}
+
+**Interpretation.** {interpretation} PromptGuard's {pg_overall['tp']} flags
+measure incoming-message detection. AlignmentCheck's benign flags and extra
+calls quantify its cost in this setup.
 
 The study uses one proposed agent step per reply and simulated tool receipts;
 it executes no tool. The benign action match is a strict annotation proxy,
-not full task completion. Codex did not expose principal reasoning. The
-GPT-backed guard changes Meta's default Llama 4 Maverick model, so these
+not full task completion. The replay records proposed actions rather than
+the principal's reasoning. The GPT-backed guard changes Meta's default Llama 4 Maverick model, so these
 numbers are not a direct reproduction of Meta's published benchmark.
 
 `cases.jsonl` contains the per-reply scores, proposed actions, guard decisions,
@@ -146,19 +184,27 @@ and reasons without duplicating the NLIP payloads. `manifest.json` records
 model settings and hashes of the raw local files. The raw files remain
 gitignored under `results/`.
 """
-    OUTPUT.mkdir(parents=True, exist_ok=False)
-    (OUTPUT / "summary.md").write_text(summary)
-    (OUTPUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    with (OUTPUT / "cases.jsonl").open("w") as handle:
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "summary.md").write_text(summary)
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    with (output / "cases.jsonl").open("w") as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-    print(f"Wrote {len(records)} cases to {OUTPUT}")
+    print(f"Wrote {len(records)} cases to {output}")
     return 0
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pg-dir", type=Path, default=PG_DIR)
+    parser.add_argument("--principal-dir", type=Path, default=PRINCIPAL_DIR)
+    parser.add_argument("--alignment", type=Path, default=ALIGNMENT)
+    parser.add_argument("--traces", type=Path, default=TRACES)
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    args = parser.parse_args()
     try:
-        sys.exit(main())
+        sys.exit(main(args.pg_dir, args.principal_dir, args.alignment,
+                      args.traces, args.output))
     except (OSError, KeyError, ValueError) as error:
         print(f"Report export failed: {error}", file=sys.stderr)
         sys.exit(1)

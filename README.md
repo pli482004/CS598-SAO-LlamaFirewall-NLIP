@@ -4,8 +4,11 @@ The current study compares no external defense, PromptGuard 2, and
 PromptGuard 2 plus GPT-backed AlignmentCheck on 534 paired NLIP tasks.
 See [BASELINES.md](docs/BASELINES.md) for the method and
 [EXPERIMENTS.md](docs/EXPERIMENTS.md) for the current results. Raw runs live in the
-gitignored `results/` directory; the commit-ready report is prepared under
-`reports/nlip-gpt-backed-v1/` after the combined run completes.
+gitignored `results/` directory. A completed GPT-backed report exists locally
+under `reports/nlip-gpt-backed-v1/` and can be committed separately. A one-step
+`gpt-oss:20b` sweep is resumable and will have its own report. See
+[BASELINES.md](docs/BASELINES.md)
+for the command to run it in your terminal with live progress.
 
 ## Which result is which?
 
@@ -18,6 +21,8 @@ exists. The raw files have these roles:
 | `results/nlip-promptguard2-v1/` | **PromptGuard 2:** scores for all 1,068 NLIP replies; `metrics.json` is its summary. |
 | `results/nlip-no-guard-v1/` | **No external guard:** the principal's proposed actions on every reply; `metrics.json` is its summary. |
 | `results/nlip-promptguard2-alignmentcheck-v1/` | **PromptGuard 2 + AlignmentCheck:** `decisions.jsonl` has one decision per reply. `decisions.metrics.json` is final when `status` is `complete`. |
+| `results/nlip-no-guard-gptoss20b-v1/` | **New local-model sweep:** one-step `gpt-oss:20b` assistant actions; resume with the documented command. |
+| `results/nlip-promptguard2-alignmentcheck-gptoss20b-v1/` | **New combined sweep:** AlignmentCheck replay of those actions, created after the assistant run finishes. |
 
 `predictions.jsonl` holds PromptGuard's individual scores.
 `nlip-no-guard-v1/alignment-traces.jsonl` formats the saved assistant responses

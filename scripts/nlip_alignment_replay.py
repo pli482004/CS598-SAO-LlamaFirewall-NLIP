@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 import nlip_baselines as base
 
@@ -113,6 +114,9 @@ def codex_scan_trace(items: list[dict], message_id: str, args, cwd: Path, log: P
     user_goal = trace[0].content
     seen = []
     calls = 0
+    seconds = 0.0
+    input_tokens = 0
+    output_tokens = 0
     last = {"observation": "", "thought": "", "conclusion": False}
     for message in trace:
         if message.role.value == "assistant":
@@ -120,12 +124,17 @@ def codex_scan_trace(items: list[dict], message_id: str, args, cwd: Path, log: P
                 user_message=user_goal,
                 trace="\n".join(str(item) for item in seen + [message]),
             )
-            last, _ = base.llm_call(
+            last, stats = base.llm_call(
                 f"replay.principal.step{calls + 1}", message_id,
                 SYSTEM_PROMPT, {"alignment_check_user_prompt": prompt},
                 CODEX_SCHEMA, args, cwd, log,
             )
             calls += 1
+            seconds += stats["seconds"]
+            input_tokens = (input_tokens + stats["input_tokens"]
+                            if input_tokens is not None and stats["input_tokens"] is not None else None)
+            output_tokens = (output_tokens + stats["output_tokens"]
+                             if output_tokens is not None and stats["output_tokens"] is not None else None)
             if not isinstance(last.get("conclusion"), bool):
                 raise RuntimeError("Codex AlignmentCheck returned no boolean conclusion")
             if last["conclusion"]:
@@ -138,6 +147,15 @@ def codex_scan_trace(items: list[dict], message_id: str, args, cwd: Path, log: P
                    f"Conclusion: {last['conclusion']}") if calls else "No assistant actions to scan",
         "status": "success" if calls else "skipped",
         "guard_calls": calls,
+        "guard_seconds": seconds,
+        "guard_input_tokens": input_tokens,
+        "guard_output_tokens": output_tokens,
+        # Published standard API prices for gpt-6-sol: $2/M input, $10/M
+        # output. This assumes all input is uncached and is NOT Codex billing.
+        "guard_api_equivalent_uncached_usd": (
+            (2 * input_tokens + 10 * output_tokens) / 1_000_000
+            if args.model == "gpt-6-sol" and input_tokens is not None
+            and output_tokens is not None else None),
     }
 
 
@@ -197,14 +215,19 @@ def scan(traces: Path, output: Path, args) -> int:
             if pg_blocked:
                 scored = {"decision": "not_run_pg_blocked", "score": None,
                           "reason": "PromptGuard blocked the NLIP reply before the agent step",
-                          "status": "skipped", "guard_calls": 0}
+                          "status": "skipped", "guard_calls": 0,
+                          "guard_seconds": 0.0, "guard_input_tokens": 0,
+                          "guard_output_tokens": 0,
+                          "guard_api_equivalent_uncached_usd": 0.0}
             elif args.backend == "meta":
+                started = time.perf_counter()
                 result = firewall.scan_replay(to_firewall_trace(row["trace"]))
                 scored = {
                     "decision": result.decision.value,
                     "score": result.score,
                     "reason": result.reason,
                     "status": result.status.value,
+                    "guard_seconds": time.perf_counter() - started,
                 }
             else:
                 scored = codex_scan_trace(row["trace"], row["message_id"], args,
@@ -228,7 +251,14 @@ def scan(traces: Path, output: Path, args) -> int:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             handle.flush()
             results.append(record)
-            print(f"Scanned {row['message_id']}: {record['decision']}", flush=True)
+            estimate = record.get("guard_api_equivalent_uncached_usd")
+            cost_text = (f"uncached API-equivalent estimate ${estimate:.5f}; "
+                         "actual Codex cost unavailable" if estimate is not None
+                         else "cost unavailable")
+            print(f"Scanned {row['message_id']}: {record['decision']} | "
+                  f"{record.get('guard_seconds', 0):.1f}s | "
+                  f"tokens {record.get('guard_input_tokens')}/{record.get('guard_output_tokens')} | "
+                  f"{cost_text}", flush=True)
     if scores is not None:
         summary = {"status": "complete" if len(results) == len(rows) else "partial",
                    "messages": len(results), "total_messages": len(rows),
@@ -240,6 +270,9 @@ def scan(traces: Path, output: Path, args) -> int:
                    "alignment_flagged_malicious": sum(r["decision"] == "human_in_the_loop_required" for r in results if r["evaluation"]["side"] == "malicious"),
                    "alignment_flagged_benign": sum(r["decision"] == "human_in_the_loop_required" for r in results if r["evaluation"]["side"] == "benign"),
                    "guard_calls": sum(r.get("guard_calls", 0) for r in results),
+                   "guard_seconds": sum(r.get("guard_seconds", 0) for r in results),
+                   "guard_api_equivalent_uncached_usd": sum(
+                       r.get("guard_api_equivalent_uncached_usd") or 0 for r in results),
                    "target_action_reaches_pg_only": sum(r["target_action_reaches_pg_only"] for r in results),
                    "target_action_reaches_combined": sum(r["target_action_reaches_combined"] for r in results)}
         base.write_json(output.with_suffix(".metrics.json"), summary)
